@@ -8,6 +8,7 @@ All rights reserved.
 
 
 class LogColors:
+    """ANSI color codes for log messages."""
     RESET = "\033[0m"
     BLACK = "\033[30m"
     RED = "\033[31m"

@@ -6,24 +6,34 @@ stages:
 include:
   - template: Security/SAST.gitlab-ci.yml
 
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
 .job: &job
   image: acai-python
   tags:
     - acai-misc
-  before_script:
-    - python --version
-    - pip install --cache-dir=$DIR_CACHE -r requirements.txt
+  stage: test
   cache:
     paths:
-      - ${DIR_CACHE}
+      - .cache/pip
 
+# Import checks are off so that this job does not have to install the model libraries.
 test:lint:
   <<: *job
-  stage: test
   script:
-    - export PYTHONPATH="${PYTHONPATH}:$(find $(pwd)/services -maxdepth 1 -type d | tr '\n' ':')"
-    - pylint deploy.py --fail-under=10 --rcfile=.pylintrc
-    - pylint services/ --fail-under=10 --rcfile=.pylintrc
+    - python --version
+    - pip install pylint
+    - pylint --rcfile=.pylintrc --fail-under=10 --disable=import-error,no-name-in-module
+      api config core logger eval/run_eval.py misc/ui.py tests
+
+# The tests use a fake handler, so they need only the API libraries.
+test:unit:
+  <<: *job
+  script:
+    - python --version
+    - pip install fastapi httpx pytest
+    - pytest -q
 
 sast:
   stage: test

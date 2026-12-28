@@ -8,19 +8,16 @@ All rights reserved.
 
 import os
 from typing import Dict, Any
-from faiss import loader
 from langchain.chains import create_history_aware_retriever, create_retrieval_chain
 from langchain.chains.combine_documents import create_stuff_documents_chain
-from langchain_community.vectorstores import FAISS
 from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain_core import messages
+from langchain_community.document_loaders import PyPDFLoader
+from langchain_community.llms.llamacpp import LlamaCpp
+from langchain_community.vectorstores import FAISS
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.runnables import RunnableLambda
 from langchain_core.messages import HumanMessage, AIMessage
-from langchain_community.document_loaders import PyPDFLoader
-from langchain_community.llms.llamacpp import LlamaCpp
 from langchain_huggingface import HuggingFaceEmbeddings
-from sqlalchemy import text
 from logger.setup import logger
 
 
@@ -56,7 +53,7 @@ class ChatHandler:
             config (Dict[str, Any]): A dictionary containing configuration settings for verbosity, resources, data,
                                     and prompts.
         """
-        
+
         self._config = config
         resources_config = config['resources']
 
@@ -161,7 +158,7 @@ class ChatHandler:
 
         # Other configurations
         model_kwargs = {'device': 'cpu', "local_files_only": True}
-        encode_kwargs = {'normalize_embeddings': False}
+        encode_kwargs = {'normalize_embeddings': True}
 
         # @Todo: Initialize Embedding Model using configurations
         self._embedding_model = HuggingFaceEmbeddings(
@@ -181,7 +178,7 @@ class ChatHandler:
         for filename in os.listdir(docs_dir):
             if filename.endswith(".pdf"):  # Check if the file is a PDF
                 file_path = os.path.join(docs_dir, filename)
-                
+
 
                 # @todo: Load pages of a pdf document using PyPDFLoader
                 loader = PyPDFLoader(file_path)
@@ -283,7 +280,9 @@ class ChatHandler:
         """
         self._chat_history.append(HumanMessage(content=user_input))
         self._chat_history.append(AIMessage(content=response))
+
     def ingest(self) -> int:
+        """Re-read the documents, rebuild the index and return the number of chunks."""
         data = self._config['data']
         self.__load_documents(data['path'])
         self.__split_documents(data['splitter'])
@@ -292,6 +291,7 @@ class ChatHandler:
         return len(self._docs)
 
     def answer(self, question: str, history: list) -> dict:
+        """Answer a question using the given history, with the retrieved passages as citations."""
         messages = [HumanMessage(content=m['content']) if m['role'] == 'user'
                     else AIMessage(content=m['content']) for m in history]
         result = self._retrieval_chain.invoke({'input': question, 'chat_history': messages})
@@ -299,4 +299,3 @@ class ChatHandler:
                   'page': d.metadata['page'] + 1,
                   'snippet': d.page_content[:200]} for d in result['context']]
         return {'answer': result['answer'].strip(), 'citations': citations}
-    

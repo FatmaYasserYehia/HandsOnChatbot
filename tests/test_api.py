@@ -1,3 +1,4 @@
+# pylint: disable=missing-class-docstring,missing-function-docstring,unused-argument
 from fastapi.testclient import TestClient
 from api import main
 

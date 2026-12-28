@@ -17,8 +17,7 @@ max-parents=10
 
 # Specify the maximum number of arguments for a function
 max-args=8
-suggestion-mode=yes
-py-version = 3.8.0
+py-version = 3.12
 clear-cache-post-run=yes
 
 [MESSAGES CONTROL]
@@ -44,7 +43,6 @@ score=yes
 
 [FORMAT]
 # Specify the output format for the messages
-output-format=colorized
 single-line-if-stmt=no
 single-line-class-stmt=no
 indent-string='    '
@@ -52,7 +50,7 @@ indent-after-paren=4
 function-naming-style=snake_case
 variable-naming-style=snake_case
 method-naming-style=snake_case
-class-attribute-naming-style=snake_case
+class-attribute-naming-style=any
 module-naming-style=any
 class-naming-style=PascalCase
 class-const-naming-style=UPPER_CASE

@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 def setup_logger(log_file='app.log', log_level=logging.INFO):
+    """Send log messages to the console and to a file in logs/."""
     # Create the logs directory if it doesn't exist
     if not os.path.exists('logs'):
         os.makedirs('logs')

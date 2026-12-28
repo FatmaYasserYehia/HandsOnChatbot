@@ -11,6 +11,7 @@ from .colors import LogColors
 
 
 class ColoredFormatter(logging.Formatter):
+    """Log formatter that colors messages by level."""
     def format(self, record):
         log_color = LogColors.COLOR_MAP.get(record.levelname, LogColors.RESET)
         record.msg = f"{log_color}{record.msg}{LogColors.RESET}"

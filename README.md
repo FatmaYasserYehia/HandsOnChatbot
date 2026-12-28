@@ -76,9 +76,22 @@ validation) with a fake handler. They do not load the models or check answer qua
 
 ## Evaluation
 
-[eval/report.md](eval/report.md) compares retrieving 2 passages with retrieving 4. The score is how many of 4 sample
-questions return at least one passage containing an expected phrase. With so few, easy questions this is a smoke test
-of retrieval, and it does not measure the quality of generated answers.
+[eval/report.md](eval/report.md) compares retrieving 2, 4 and 8 passages. The score is how many questions return at least
+one passage containing an expected phrase.
+
+| Passages (k) | Easy questions | Hard questions |
+|---|---|---|
+| 2 | 4/4 | 11/20 |
+| 4 (current setting) | 4/4 | 15/20 |
+| 8 | 4/4 | 17/20 |
+
+The hard questions ask for specific facts, mostly in different words from the lectures. With the
+current setting, retrieval misses about a quarter of them, so the chatbot will sometimes say it doesn't know the answer
+to a question like these. The matching is strict: a passage that answers the question in other words counts as a miss.
+The evaluation does not measure the quality of generated answers.
+
+Embeddings are normalized before indexing. Without normalization, the current setting found only 9 of the 20 hard
+questions.
 
 To regenerate it after the models have been downloaded:
 
