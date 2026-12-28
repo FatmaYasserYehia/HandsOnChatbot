@@ -126,18 +126,7 @@ What the system does not do:
 - **Answers can be wrong.** Citations are the passages given to the model, not proof that each one supports the answer.
 
 
-## Local development (without Docker)
 
-Requires Python 3.12 and a C++ build toolchain.
-
-```bash
-bash scripts/data.sh ./data
-bash scripts/models.sh ./models     # choose 2 (9B), which config.yaml expects
-bash scripts/setup_venv.sh
-source venv/bin/activate
-uvicorn api.main:app                # terminal 1
-bash scripts/start.sh               # terminal 2: chat UI
-```
 
 ## Acknowledgements
 
