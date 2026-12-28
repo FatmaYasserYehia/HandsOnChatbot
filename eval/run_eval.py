@@ -60,7 +60,7 @@ def score(ranks, k):
 
 def main():
     """Run the evaluation and write eval/report.md."""
-    chunks = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150).split_documents(
+    chunks = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=300).split_documents(
         PyPDFDirectoryLoader("./data/docs").load())
     texts = [normalize(chunk.page_content) for chunk in chunks]
     for _, expected in EASY + HARD:

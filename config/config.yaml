@@ -27,13 +27,15 @@ handler:
     #   Question: {input}
     #   Helpful Answer:
     qa: |
-      You are an assistant for question-answering tasks.
-      Use the following context to answer the user's question.
-      If the context doesn't contain the answer, say that you don't know.
+      You are an assistant that answers questions about the documents below.
+      Use only the context. Never use your own general knowledge, even if you are sure of the answer.
       Use three sentences maximum.
 
       Context:
       {context}
+
+      If the context above does not contain the answer, reply only with:
+      "I don't know. The documents don't cover this."
 
   resources:
     llm:
