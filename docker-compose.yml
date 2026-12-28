@@ -1,0 +1,25 @@
+services:
+  setup:
+    build: .
+    volumes: ["./data:/app/data", "models:/app/models"]
+    command: >
+      bash -c "test -f models/.done ||
+      (bash -e scripts/data.sh ./data &&
+      echo 2 | bash -e scripts/models.sh ./models &&
+      touch models/.done)"
+  api:
+    build: .
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000
+    ports: ["8000:8000"]
+    volumes: ["./data:/app/data", "models:/app/models", "./eval:/app/eval"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+  ui:
+    build: .
+    command: streamlit run misc/ui.py --server.address 0.0.0.0
+    ports: ["8501:8501"]
+    environment: ["API_URL=http://api:8000"]
+    depends_on: [api]
+volumes:
+  models:

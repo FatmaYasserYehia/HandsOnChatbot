@@ -1,0 +1,302 @@
+"""
+Copyright (C) 2024 by Brightskies inc.
+
+This file is part of Hands-On Chatbot.
+
+All rights reserved.
+"""
+
+import os
+from typing import Dict, Any
+from faiss import loader
+from langchain.chains import create_history_aware_retriever, create_retrieval_chain
+from langchain.chains.combine_documents import create_stuff_documents_chain
+from langchain_community.vectorstores import FAISS
+from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_core import messages
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.runnables import RunnableLambda
+from langchain_core.messages import HumanMessage, AIMessage
+from langchain_community.document_loaders import PyPDFLoader
+from langchain_community.llms.llamacpp import LlamaCpp
+from langchain_huggingface import HuggingFaceEmbeddings
+from sqlalchemy import text
+from logger.setup import logger
+
+
+
+def to_gemma(prompt_value) -> str:
+    """Convert LangChain messages to Gemma's chat format."""
+    text, system = "", ""
+    for message in prompt_value.to_messages():
+        if message.type == "system":
+            system = message.content + "\n\n"
+            continue
+        role = "model" if message.type == "ai" else "user"
+        content = system + message.content if role == "user" else message.content
+        if role == "user":
+            system = ""
+        text += f"<start_of_turn>{role}\n{content}<end_of_turn>\n"
+
+    return text + "<start_of_turn>model\n"
+
+
+class ChatHandler:
+    """
+    A handler class for managing chat interactions using retrieval-augmented generation (RAG). This class
+    initializes and loads various models, handles user input, and generates responses based on document retrieval
+    and large language model (LLM) predictions.
+    """
+
+    def __init__(self, config: Dict[str, Any]):
+        """
+        Initializes the ChatHandler class with configuration parameters.
+
+        Args:
+            config (Dict[str, Any]): A dictionary containing configuration settings for verbosity, resources, data,
+                                    and prompts.
+        """
+        
+        self._config = config
+        resources_config = config['resources']
+
+        # @Todo: Initialize chat history
+        self._chat_history = []
+
+        # Initialize and load models
+        self.__initialize_embedding_model(resources_config['embedding'])
+        self.__initialize_llm(resources_config['llm'])
+
+        # Prepare data
+        data_config = config['data']
+        self.__load_documents(data_config['path'])
+        self.__split_documents(data_config['splitter'])
+
+        # Initialize rag components
+        self.__initialize_retriever(resources_config['vector-store'])
+        self.__initialize_prompts(config['prompt'])
+        self.__initialize_chain()
+
+    def chat(self, prompt: str) -> str:
+        """
+        Processes a user's input, retrieves relevant documents, generates a response, and logs the conversation.
+
+        Args:
+            prompt (str): The user's input query or message.
+
+        Returns:
+            str: The AI-generated response based on the input and chat history.
+        """
+        # @todo: Invoke Chain using input variables
+        response = self._retrieval_chain.invoke(
+            {'input': prompt, 'chat_history': self._chat_history})# To be replaced
+
+        # Log user input
+        logger.info('User input: %s', prompt)
+
+        # Log response
+        answer = response.get('answer', '')
+        logger.info('Response: %s', answer)
+
+        # Log each relevant document in the list
+        relevant_documents = response.get('context', [])
+        for i, doc in enumerate(relevant_documents, 1):
+            logger.info('Relevant Document %d: %s', i, doc)
+
+        # @Todo: Update chat history
+        self.__update_chat_history(prompt, answer)
+        # Return the response
+        return answer
+
+    def __initialize_llm(self, config: Dict[str, Any]) -> None:
+        """
+        Initializes the large language model (LLM) using the provided configuration.
+
+        Args:
+            config (Dict[str, Any]): A dictionary containing configuration settings for the LLM model.
+        """
+        logger.info('Initializing LLM ...')
+
+        # Model configurations
+        model_config = config.get('model')
+        model_path = model_config.get('path')
+        model_name = model_config.get('name')
+        model_path = os.path.join(model_path, model_name)
+
+        # Sampling parameters
+        temperature = config.get('temperature')
+        max_tokens = config.get('max_tokens')
+        n_ctx = config.get('n_ctx', 1024)
+
+        # Backend configurations
+        llamacpp_config = config.get('llamacpp')
+        use_mmap = llamacpp_config.get('use_mmap')
+        n_gpu_layers = llamacpp_config.get('n_gpu_layers')
+        n_batch = llamacpp_config.get('n_batch')
+        verbose = llamacpp_config.get('verbose')
+        streaming = llamacpp_config.get('streaming')
+
+        # @Todo: Initialize LLM using configurations
+        self._llm = LlamaCpp(
+            model_path=model_path, temperature=temperature, max_tokens=max_tokens,
+            n_ctx=n_ctx, n_gpu_layers=n_gpu_layers, n_batch=n_batch,
+            use_mmap=use_mmap, verbose=verbose, streaming=streaming,
+            stop=["<end_of_turn>"],
+        )
+
+    def __initialize_embedding_model(self, config: Dict[str, Any]) -> None:
+        """
+        Initializes the embedding model using the provided configuration.
+
+        Args:
+            config (Dict[str, Any]): A dictionary containing configuration settings for the embedding model.
+        """
+        logger.info('Initializing embedding model ...')
+
+        # Model configurations
+        model_config = config.get('model')
+        model_path = model_config.get('path')
+        model_name = model_config.get('name')
+        model_path = os.path.join(model_path, model_name)
+
+        # Other configurations
+        model_kwargs = {'device': 'cpu', "local_files_only": True}
+        encode_kwargs = {'normalize_embeddings': False}
+
+        # @Todo: Initialize Embedding Model using configurations
+        self._embedding_model = HuggingFaceEmbeddings(
+            model_name=model_path, model_kwargs=model_kwargs, encode_kwargs=encode_kwargs)
+
+    def __load_documents(self, docs_dir: str) -> None:
+        """
+        Loads documents from the specified directory, specifically PDF files.
+
+        Args:
+            docs_dir (str): The directory path containing the documents to load.
+        """
+        logger.info('Loading documents ...')
+        self._docs = []
+
+        # Loop through all files in the specified directory
+        for filename in os.listdir(docs_dir):
+            if filename.endswith(".pdf"):  # Check if the file is a PDF
+                file_path = os.path.join(docs_dir, filename)
+                
+
+                # @todo: Load pages of a pdf document using PyPDFLoader
+                loader = PyPDFLoader(file_path)
+                self._docs.extend(loader.load())
+                # @todo: Create PDF loader
+
+                # @todo: Load document
+
+                # @todo: Append to _docs
+
+        logger.info('Length of loaded documents: %s', len(self._docs))
+        logger.info('Sample document: %s', self._docs[0])
+
+    def __split_documents(self, config) -> None:
+        """
+        Splits the loaded documents into smaller chunks using a recursive text splitter.
+        """
+        logger.info('Splitting documents ...')
+        separators = ["\n\n", "\n", " ", ""]
+        chunk_size = config.get('chunk_size', 1000)
+        chunk_overlap = config.get('chunk_overlap', 150)
+        length_function = len
+
+        # @todo: Split documents using RecursiveCharacterTextSplitter
+        # @todo: Initialize splitter
+        splitter = RecursiveCharacterTextSplitter(
+            separators=separators, chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap, length_function=length_function)
+        # @todo: Split documents
+        self._docs = splitter.split_documents(self._docs)  # To be replaced
+
+        logger.info('Length of loaded documents [after splitting]: %s', len(self._docs))
+        logger.info('Sample document [after splitting]: %s', self._docs[0])
+
+    def __initialize_retriever(self, config: Dict[str, Any]) -> None:
+        """
+        Initializes the retriever from a vector store and embedding model.
+
+        Args:
+            config (Dict[str, Any]): Configuration for the vector store, including the number of top-k results.
+        """
+        logger.info('Initializing retriever ...')
+        # @todo: Initialize FAISS vector store
+        vector_store = FAISS.from_documents(self._docs, self._embedding_model)
+        # @todo: Use a vectorstore as a retriever
+        k = config.get('k', 2)
+        self._retriever = vector_store.as_retriever(search_kwargs={'k': k})  # To be replaced
+
+    def __initialize_prompts(self, config: Dict[str, str]) -> None:
+        """
+        Initializes the system prompts for different tasks, such as contextualization and question answering.
+
+        Args:
+            config (Dict[str, str]): A dictionary containing prompt templates for contextualization and
+            question answering.
+        """
+        logger.info('Initializing prompts ...')
+        # @todo: Initialize contextualize prompt template using ChatPromptTemplate
+        contextualize_system_prompt = config['contextualize']
+        self._contextualize_prompt_template = ChatPromptTemplate.from_messages([
+            ('system', contextualize_system_prompt),
+            MessagesPlaceholder('chat_history'),
+            ('human', '{input}'),
+        ])
+
+        # @todo: Initialize question answer prompt template using ChatPromptTemplate
+        qa_system_prompt = config['qa']
+        self._qa_prompt_template = ChatPromptTemplate.from_messages([
+            ('system', qa_system_prompt),
+            MessagesPlaceholder('chat_history'),
+            ('human', '{input}'),
+        ])
+
+    def __initialize_chain(self) -> None:
+        """
+        Initializes the retrieval chain using history-aware retrieval and question answer chain.
+        """
+        logger.info('Initializing chain ...')
+        # @todo: Create history aware retriever (Use: create_history_aware_retriever)
+        # history_retriever = create_history_aware_retriever(
+        # self._llm, self._retriever, self._contextualize_prompt_template)
+        # # @todo: Create question answer chain (Use: create_stuff_documents_chain)
+        # qa_chain = create_stuff_documents_chain(self._llm, self._qa_prompt_template)
+        llm = RunnableLambda(to_gemma) | self._llm
+        history_retriever = create_history_aware_retriever(
+                llm, self._retriever, self._contextualize_prompt_template)
+        qa_chain = create_stuff_documents_chain(llm, self._qa_prompt_template)
+        self._retrieval_chain = create_retrieval_chain(history_retriever, qa_chain)
+        # @todo: Create retrieval chain (Use: create_retrieval_chain)
+        self._retrieval_chain = create_retrieval_chain(history_retriever, qa_chain)  # To be replaced
+
+    def __update_chat_history(self, user_input: str, response: str) -> None:
+        """
+        Updates the chat history with the latest user input and response.
+
+        Args:
+            user_input (str): The user's input or query.
+            response (str): The AI-generated response to the user's input.
+        """
+        self._chat_history.append(HumanMessage(content=user_input))
+        self._chat_history.append(AIMessage(content=response))
+    def ingest(self) -> int:
+        data = self._config['data']
+        self.__load_documents(data['path'])
+        self.__split_documents(data['splitter'])
+        self.__initialize_retriever(self._config['resources']['vector-store'])
+        self.__initialize_chain()
+        return len(self._docs)
+
+    def answer(self, question: str, history: list) -> dict:
+        messages = [HumanMessage(content=m['content']) if m['role'] == 'user'
+                    else AIMessage(content=m['content']) for m in history]
+        result = self._retrieval_chain.invoke({'input': question, 'chat_history': messages})
+        citations = [{'source': os.path.basename(d.metadata['source']),
+                  'page': d.metadata['page'] + 1,
+                  'snippet': d.page_content[:200]} for d in result['context']]
+        return {'answer': result['answer'].strip(), 'citations': citations}
+    
